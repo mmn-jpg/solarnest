@@ -455,7 +455,9 @@
       </div>
       <div class="fld" style="margin-top:11px"><label>Alquiler del contador</label><div class="inp"><input id="tCont" type="number" step="0.001" inputmode="decimal"><span class="u">€/día</span></div></div>
       <div class="fld"><label>Bono social</label><div class="inp"><input id="tBono" type="number" step="0.001" inputmode="decimal"><span class="u">€/día</span></div></div>
-      <div class="note">Los precios de <b>energía</b> y <b>potencia</b> se introducen <b>sin impuestos</b>. El IVA y el Impuesto Eléctrico (IEE) se aplican en el cálculo de la factura según los porcentajes indicados aquí. La rebaja temporal (IVA 10%, IEE 0,5%) estuvo vigente hasta el 31/05/2026. Desde el <b>1/06/2026</b> han vuelto a sus tipos normales: <b>IVA 21%</b> e <b>IEE 5,11%</b>.</div>
+      <div class="fld"><label>Excedente oficial de un mes cerrado (opcional)</label><div class="two"><div class="inp"><input id="tExpMonth" type="month"></div><div class="inp"><input id="tExpKwh" type="number" step="0.01" inputmode="decimal" placeholder="kWh"><span class="u">kWh</span></div></div></div>
+      <button class="save" style="margin-top:8px" onclick="saveOfficialExport()">Ajustar mes cerrado</button>
+      <div class="note">Los precios de <b>energía</b> y <b>potencia</b> se introducen <b>sin impuestos</b>. El IVA y el Impuesto Eléctrico (IEE) se aplican en el cálculo de la factura según los porcentajes indicados aquí. La estimación del mes actual sigue usando los datos diarios disponibles de Datadis y Solis; el excedente oficial solo corrige un mes cerrado cuando recibes la factura. La rebaja temporal (IVA 10%, IEE 0,5%) estuvo vigente hasta el 31/05/2026. Desde el <b>1/06/2026</b> han vuelto a sus tipos normales: <b>IVA 21%</b> e <b>IEE 5,11%</b>.</div>
     </div>
 
     <button class="save" onclick="saveTariff()">Guardar tarifa</button>
@@ -531,17 +533,47 @@ const TARIFF_OCTOPUS = {
   bands:['V','V','V','V','V','V','V','V','Ll','Ll','P','P','P','P','Ll','Ll','Ll','Ll','P','P','P','P','Ll','Ll'],
   weekendValle:true, kw1:5.5, kw2:5.5, cont:0.026630, bono:0.019
 };
-const TARIFF_TOTAL = {
-  P:0.173572, Ll:0.10393, V:0.076176, exc:0.07,
-  pp1:0.081479, pp2:0.081479,
+// Precios efectivamente facturados por TotalEnergies. El contrato indica
+// "precio trimestral revisable", por eso se mantienen por fecha y no como
+// una única tarifa fija. La tarifa de julio se usa como provisional desde
+// agosto hasta que llegue una factura con el siguiente cambio trimestral.
+const TARIFF_TOTAL_JUN_2026 = {
+  P:0.173089, Ll:0.101876, V:0.078066, exc:0.020631,
+  pp1:0.092591, pp2:0.018676,
   bands:['V','V','V','V','V','V','V','V','Ll','Ll','P','P','P','P','Ll','Ll','Ll','Ll','P','P','P','P','Ll','Ll'],
-  weekendValle:true, kw1:5.5, kw2:5.5, cont:0.026630, bono:0.019
+  weekendValle:true, kw1:5.5, kw2:5.5, cont:0.026667, bono:0.0191212
 };
+// Julio conserva la incidencia real de la factura: TotalEnergies no aplicó
+// ninguna línea de excedentes y queda pendiente de reclamación.
+const TARIFF_TOTAL_JUL_2026 = {
+  P:0.237442, Ll:0.160454, V:0.148996, exc:0,
+  pp1:0.092591, pp2:0.018676,
+  bands:['V','V','V','V','V','V','V','V','Ll','Ll','P','P','P','P','Ll','Ll','Ll','Ll','P','P','P','P','Ll','Ll'],
+  weekendValle:true, kw1:5.5, kw2:5.5, cont:0.026774, bono:0.0246885
+};
+// Agosto confirma el precio efectivo de compensación del trimestre vigente.
+// Se mantiene para la estimación de septiembre y octubre hasta disponer de
+// una nueva factura o comunicación contractual.
+const TARIFF_TOTAL_AUG_OCT_2026 = {
+  P:0.237442, Ll:0.160454, V:0.148996, exc:0.054106,
+  pp1:0.092591, pp2:0.018676,
+  bands:['V','V','V','V','V','V','V','V','Ll','Ll','P','P','P','P','Ll','Ll','Ll','Ll','P','P','P','P','Ll','Ll'],
+  weekendValle:true, kw1:5.5, kw2:5.5, cont:0.026774, bono:0.0246885
+};
+const TARIFF_TOTAL = TARIFF_TOTAL_AUG_OCT_2026;
 
 // Devuelve la tarifa aplicable a una fecha dada
 function tariffFor(date){
   const key=date.getFullYear()+'/'+String(date.getMonth()+1).padStart(2,'0')+'/'+String(date.getDate()).padStart(2,'0');
-  if(key>='2026/05/20') return TARIFF_TOTAL;
+  // Para el mes actual y los siguientes, la pestaña Tarifa representa la
+  // tarifa activa/provisional editable por el usuario. Los meses cerrados
+  // conservan siempre la tabla histórica de precios facturados.
+  const nowKey=TODAY.getFullYear()+'/'+String(TODAY.getMonth()+1).padStart(2,'0')+'/01';
+  if(key>=nowKey) return tariff;
+  if(key>='2026/08/01') return TARIFF_TOTAL_AUG_OCT_2026;
+  if(key>='2026/07/01') return TARIFF_TOTAL_JUL_2026;
+  if(key>='2026/06/01') return TARIFF_TOTAL_JUN_2026;
+  if(key>='2026/05/20') return TARIFF_TOTAL_JUN_2026;
   if(key>='2025/06/01') return TARIFF_OCTOPUS;
   return pvpcTariff(date); // Energía XXI PVPC
 }
@@ -576,11 +608,13 @@ function taxesFor(year, month){ // month 0-based
 
 // tariff activo (para la pestaña Tarifa y compatibilidad con el resto del código)
 let tariff={
-  P:0.173572, Ll:0.10393, V:0.076176,
+  // Última tarifa conocida (julio de 2026). Se puede editar para simular
+  // el siguiente trimestre; los cálculos históricos usan tariffFor(date).
+  P:0.237442, Ll:0.160454, V:0.148996,
   bands:['V','V','V','V','V','V','V','V','Ll','Ll','P','P','P','P','Ll','Ll','Ll','Ll','P','P','P','P','Ll','Ll'],
-  weekendValle:true, exc:0.07,
-  kw1:5.5, kw2:5.5, pp1:0.081479, pp2:0.081479,
-  iva:21, iee:5.1126963, cont:0.026630, bono:0.019
+  weekendValle:true, exc:0.054106, kw1:5.5, kw2:5.5,
+  pp1:0.092591, pp2:0.018676,
+  iva:21, iee:5.1126963, cont:0.026774, bono:0.0246885
 };
 const PCOL={P:'var(--pun)',Ll:'var(--lla)',V:'var(--val)'};
 const PHEX={P:'#FF453A',Ll:'#FFD60A',V:'#34C759'};
@@ -654,6 +688,20 @@ let SOLAR_EXP  = {};
 let SOLAR_CONS = {};
 let SOLAR_IMP  = {};
 let SOLAR_SELF = {};
+// Excedentes oficiales comunicados por la distribuidora y usados por la
+// factura. SolisCloud puede mostrar un vertido distinto; sus datos siguen
+// disponibles para gráficas, pero no sustituyen la lectura facturable.
+const OFFICIAL_EXP_MONTH = {
+  '2026/08': 41.24
+};
+try{
+  const savedOfficial=localStorage.getItem('solarnest_official_exports');
+  if(savedOfficial)Object.assign(OFFICIAL_EXP_MONTH,JSON.parse(savedOfficial));
+}catch(e){}
+function getOfficialExpMonth(monthKey){
+  return Object.prototype.hasOwnProperty.call(OFFICIAL_EXP_MONTH,monthKey)
+    ? Number(OFFICIAL_EXP_MONTH[monthKey]) : null;
+}
 let BATT_CHARGE = {};    // dayKey → kWh cargados en batería (de Solis mes)
 let BATT_DISCHARGE = {}; // dayKey → kWh descargados de batería (de Solis mes)
 let BATT_SOC_NOW = null;   // % SoC en tiempo real (de tipo=ahora)
@@ -719,7 +767,7 @@ function storeSolisDias(dias){
 
 // Pide a Solis los datos de un mes concreto (formato 'YYYY-MM')
 async function fetchSolisMonth(mesKey){
-  const resp=await fetch('/api/solis-produccion?tipo=mes&fecha='+mesKey,{cache:'no-store'});
+  const resp=await fetch((location.protocol === 'file:' ? 'https://solarnest.vercel.app' : '')+'/api/solis-produccion?tipo=mes&fecha='+mesKey,{cache:'no-store'});
   const json=await resp.json();
   if(json.ok && Array.isArray(json.dias))return storeSolisDias(json.dias);
   return 0;
@@ -741,7 +789,7 @@ async function fetchBatteryNow(){
   if(Date.now()-battLastFetch < BATT_REFRESH_MS) return; // cooldown
   battLastFetch=Date.now();
   try{
-    const resp=await fetch('/api/solis-produccion?tipo=ahora',{cache:'no-store'});
+    const resp=await fetch((location.protocol === 'file:' ? 'https://solarnest.vercel.app' : '')+'/api/solis-produccion?tipo=ahora',{cache:'no-store'});
     const json=await resp.json();
     if(json.ok && json.soc!=null){
       BATT_SOC_NOW=json.soc;
@@ -783,6 +831,8 @@ async function fetchSolisHistory(){
 
 // ========= SISTEMA DE AUTO-ACTUALIZACIÓN DATADIS =========
 const LS_DATA='datadis_data', LS_TIME='datadis_lastUpdate', LS_ERR='datadis_lastError';
+// Al abrir index.html como archivo local, /api no apunta a Vercel.
+const API_BASE = location.protocol === 'file:' ? 'https://solarnest.vercel.app' : '';
 const REFRESH_AGE_MS = 25*3600*1000;   // para Datadis: limita 1 consulta/mes/24h
 const SOLIS_REFRESH_AGE_MS = 1*3600*1000; // para Solis: sin límite de rate, refresca cada 1h
 const MANUAL_COOLDOWN_MS = 60*1000;    // tap manual: 1 min
@@ -861,7 +911,7 @@ function updateBadge(){
 // vuelca los días en REAL_CONS. Devuelve {ok, nuevos, resultado, pista}.
 async function fetchDatadisMes(mesKey){
   try{
-    const resp=await fetch('/api/datadis-consumo?mes='+encodeURIComponent(mesKey),{cache:'no-store'});
+    const resp=await fetch(API_BASE+'/api/datadis-consumo?mes='+encodeURIComponent(mesKey),{cache:'no-store'});
     const data=await resp.json();
     if(!data || !data.ok){
       const es429=data && (data.httpStatus===429 || /429/.test(data.pista||''));
@@ -1084,12 +1134,18 @@ function genDay(d){
     // Si es hoy y no hay datos horarios reales, las horas futuras son 0 (aún no han ocurrido)
     const esHoy=(d.getFullYear()===TODAY.getFullYear()&&d.getMonth()===TODAY.getMonth()&&d.getDate()===TODAY.getDate());
     const horaActual=esHoy?new Date().getHours():24;
-    const tot=shape.reduce((a,b)=>a+b,0)||1;const kf=real/tot;
+    // El total recibido puede corresponder solo a las horas ya publicadas
+    // del día actual. Repartimos únicamente entre horas transcurridas para
+    // que el gráfico no reduzca artificialmente el total del día.
+    const visibleShape=shape.slice(0,horaActual);
+    const visibleSolShape=solShape.slice(0,horaActual);
+    const tot=visibleShape.reduce((a,b)=>a+b,0)||1;const kf=real/tot;
+    const solTot=visibleSolShape.reduce((a,b)=>a+b,0)||1;
     for(let h=0;h<24;h++){
       const c=h<horaActual?shape[h]*kf:0;
       cons.push(c);imp.push(c);self.push(0);
-      prod.push(prodDia!=null&&h<horaActual?prodDia*solShape[h]/solSum:0);
-      exp.push(expDia!=null&&h<horaActual?expDia*solShape[h]/solSum:0);
+      prod.push(prodDia!=null&&h<horaActual?prodDia*solShape[h]/solTot:0);
+      exp.push(expDia!=null&&h<horaActual?expDia*solShape[h]/solTot:0);
     }
   }else{
     for(let h=0;h<24;h++){cons.push(0);self.push(0);imp.push(0);
@@ -1158,6 +1214,9 @@ function computeBill(y,m,lastDay){
   // Para potencia, cont, bono usamos la tarifa del primer día del mes
   const tm=tariffFor(new Date(y,m,1));
   const energyGross=eByP.P+eByP.Ll+eByP.V;
+  const monthKey=y+'/'+String(m+1).padStart(2,'0');
+  const officialExp=getOfficialExpMonth(monthKey);
+  if(officialExp!==null) expTotal=officialExp;
   const power=(tm.kw1*tm.pp1+tm.kw2*tm.pp2)*lastDay;
   const contador=tm.cont*lastDay;
   const bono=tm.bono*lastDay;
@@ -1617,15 +1676,30 @@ function drawCompare(id,D,vis){
 function buildBands(){document.getElementById('bands').innerHTML=tariff.bands.map((p,h)=>`<div class="hr" style="background:${PHEX[p]}" data-h="${h}" onclick="cycleHour(${h})">${h}</div>`).join('');}
 function cycleHour(h){const order=['V','Ll','P'],i=order.indexOf(tariff.bands[h]);tariff.bands[h]=order[(i+1)%3];document.querySelector('.hr[data-h="'+h+'"]').style.background=PHEX[tariff.bands[h]];}
 function fillForm(){tP.value=tariff.P;tLl.value=tariff.Ll;tV.value=tariff.V;tKw1.value=tariff.kw1;tKw2.value=tariff.kw2;tPp1.value=tariff.pp1;tPp2.value=tariff.pp2;tExc.value=tariff.exc;tIva.value=tariff.iva;tIee.value=tariff.iee;tCont.value=tariff.cont;tBono.value=tariff.bono;document.getElementById('wkBtn').classList.toggle('on',tariff.weekendValle);}
+function saveOfficialExport(){
+  const month=document.getElementById('tExpMonth').value;
+  const kwh=parseFloat(document.getElementById('tExpKwh').value.replace(',','.'));
+  if(!/^\d{4}-\d{2}$/.test(month)||!Number.isFinite(kwh)||kwh<0){showToast('Indica un mes y unos kWh válidos');return;}
+  const key=month.replace('-','/');
+  OFFICIAL_EXP_MONTH[key]=kwh;
+  try{localStorage.setItem('solarnest_official_exports',JSON.stringify(OFFICIAL_EXP_MONTH));}catch(e){}
+  document.getElementById('tExpMonth').value='';document.getElementById('tExpKwh').value='';
+  renderFactura();renderInicio();showToast('Excedente oficial guardado');
+}
 function num(id,d){const v=parseFloat(document.getElementById(id).value.replace(',','.'));return isNaN(v)?d:v;}
 function saveTariff(){
   tariff.P=num('tP',tariff.P);tariff.Ll=num('tLl',tariff.Ll);tariff.V=num('tV',tariff.V);
   tariff.kw1=num('tKw1',tariff.kw1);tariff.kw2=num('tKw2',tariff.kw2);tariff.pp1=num('tPp1',tariff.pp1);tariff.pp2=num('tPp2',tariff.pp2);
   tariff.exc=num('tExc',tariff.exc);tariff.iva=num('tIva',tariff.iva);tariff.iee=num('tIee',tariff.iee);tariff.cont=num('tCont',tariff.cont);tariff.bono=num('tBono',tariff.bono);
+  try{localStorage.setItem('solarnest_tariff',JSON.stringify(tariff));}catch(e){}
   const m=document.getElementById('savedMsg');m.classList.add('on');setTimeout(()=>m.classList.remove('on'),2200);
   renderFactura();renderInicio();
 }
 
+try{
+  const saved=localStorage.getItem('solarnest_tariff');
+  if(saved){const parsed=JSON.parse(saved);if(parsed&&typeof parsed==='object')tariff=Object.assign(tariff,parsed);}
+}catch(e){}
 buildBands();fillForm();render();initData();
 </script>
 </body>
